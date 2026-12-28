@@ -4,32 +4,6 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Brain Lab</title>
-    <script>
-      (() => {
-        const contexts = new Set();
-        const wrap = (NativeCtx) => {
-          if (!NativeCtx || NativeCtx.__wrapped) return NativeCtx;
-          class TrackedAudioContext extends NativeCtx {
-            constructor(...args) {
-              super(...args);
-              contexts.add(this);
-            }
-          }
-          TrackedAudioContext.__wrapped = true;
-          return TrackedAudioContext;
-        };
-        if (window.AudioContext) window.AudioContext = wrap(window.AudioContext);
-        if (window.webkitAudioContext) window.webkitAudioContext = wrap(window.webkitAudioContext);
-        const resumeAll = () => {
-          for (const ctx of contexts) {
-            if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
-          }
-        };
-        for (const evt of ["pointerdown", "click", "keydown"]) {
-          window.addEventListener(evt, resumeAll, { capture: true, passive: true });
-        }
-      })();
-    </script>
     <script src="https://cjrtnc.leaningtech.com/5.1/loader.js"></script>
     <style>
       * {
@@ -58,6 +32,34 @@
         align-items: center;
         justify-content: center;
       }
+      #audio-controls {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 13px;
+        color: #9aa4bf;
+        background: #171a21;
+        padding: 6px 14px;
+        border-radius: 999px;
+        border: 1px solid #252c3a;
+      }
+      #audio-toggle {
+        background: #252c3a;
+        color: #e2e6f0;
+        border: none;
+        border-radius: 999px;
+        padding: 4px 10px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      #audio-toggle:hover {
+        background: #333c4f;
+      }
+      #volume-slider {
+        width: 110px;
+        accent-color: #6c8cff;
+        cursor: pointer;
+      }
       footer {
         font-size: 13px;
         color: #8b95b0;
@@ -75,6 +77,13 @@
     <div id="status">Brain Lab yükleniyor (ilk açılış birkaç saniye sürebilir)...</div>
     <div id="display-wrapper"></div>
 
+    <div id="audio-controls">
+      <button id="audio-toggle" type="button">🔊 Ses Açık</button>
+      <input id="volume-slider" type="range" min="0" max="100" value="80" aria-label="Ses Seviyesi" />
+    </div>
+
+    <audio id="bgm" src="gameSound.wav" loop preload="auto"></audio>
+
     <footer>
       Built with <a href="https://cheerpj.com" target="_blank" rel="noopener noreferrer">CheerpJ</a>
     </footer>
@@ -82,24 +91,66 @@
     <script type="module">
       const statusEl = document.getElementById("status");
       const wrapperEl = document.getElementById("display-wrapper");
+      const bgm = document.getElementById("bgm");
+      const audioToggle = document.getElementById("audio-toggle");
+      const volumeSlider = document.getElementById("volume-slider");
+
+      let userMuted = false;
+      bgm.volume = Number(volumeSlider.value) / 100;
+
+      const updateToggleLabel = () => {
+        audioToggle.textContent = userMuted || bgm.volume === 0 ? "🔇 Ses Kapalı" : "🔊 Ses Açık";
+      };
+
+      const tryPlayBgm = () => {
+        if (userMuted || !bgm.paused) return;
+        bgm.play().catch(() => {});
+      };
+
+      window.addEventListener("pointerdown", tryPlayBgm, { capture: true });
+      window.addEventListener("keydown", tryPlayBgm, { capture: true });
+
+      audioToggle.addEventListener("click", (e) => {
+        e.stopPropagation();
+        userMuted = !userMuted;
+        if (userMuted) {
+          bgm.pause();
+        } else {
+          bgm.play().catch(() => {});
+        }
+        updateToggleLabel();
+      });
+
+      volumeSlider.addEventListener("input", () => {
+        bgm.volume = Number(volumeSlider.value) / 100;
+        if (bgm.volume > 0 && userMuted) {
+          userMuted = false;
+          bgm.play().catch(() => {});
+        }
+        updateToggleLabel();
+      });
 
       const observer = new MutationObserver(() => {
         if (wrapperEl.querySelector("canvas")) {
           statusEl.style.display = "none";
           observer.disconnect();
+          tryPlayBgm();
         }
       });
       observer.observe(wrapperEl, { childList: true, subtree: true });
 
       try {
         await cheerpjInit({ version: 25 });
-        const display = cheerpjCreateDisplay(800, 800, wrapperEl);
+        cheerpjCreateDisplay(800, 800, wrapperEl);
         statusEl.textContent = "Oyun başlatılıyor...";
-        const basePath = window.location.pathname.replace(/\/[^/]*$/, "");
-        const exitCode = await cheerpjRunJar(`/app${basePath}/BrainLab-Game.jar`);
-        statusEl.textContent = exitCode === 0 ? "" : `Oyun kapandı (kod: ${exitCode})`;
+        const exitCode = await cheerpjRunJar("/app/BrainLab-Game.jar");
+        if (exitCode !== 0) {
+          statusEl.style.display = "block";
+          statusEl.textContent = `Oyun kapandı (kod: ${exitCode})`;
+        }
       } catch (err) {
         console.error(err);
+        statusEl.style.display = "block";
         statusEl.textContent = "Oyun yüklenirken bir hata oluştu. Konsolu kontrol edin.";
       }
     </script>
